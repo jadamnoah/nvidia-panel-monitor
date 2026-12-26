@@ -27,7 +27,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 APP_ID = "nvidia-panel-monitor"
 APP_NAME = "NVIDIA GPU Monitor"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), APP_ID)
@@ -752,11 +752,242 @@ class MonitorApp:
 
 # --------------------------------------------------------------------------- main
 
+
+# --------------------------------------------------------------------------- panel-2 histogram widget (genmon)
+
+HISTORY_PATH = "/tmp/nvidia-panel-monitor-history.json"
+GRAPH_PATH = "/tmp/nvidia-panel-monitor-graph.png"
+HISTORY_LOCK = "/tmp/nvidia-panel-monitor-history.lock"
+
+# Styled after the panel-2 monitors on adam-server (panel size 50, Adwaita-dark):
+# netload bars use rgb(255,79,0) in / rgb(255,229,0) out.
+GRAPH_DEFAULTS = {
+    "graph_height": 42,
+    "graph_samples": 48,
+    "graph_bar_width": 2,
+    "graph_background": "#1c1c1c",
+    "graph_border": "#5a5a5a",
+    "graph_gpu_color": "#ff4f00",
+    "graph_vram_color": "#ffe500",
+    "graph_labels": True,
+    "graph_gpu_index": 0,
+}
+
+
+def graph_cfg():
+    g = dict(GRAPH_DEFAULTS)
+    try:
+        with open(CONFIG_PATH) as fh:
+            user = json.load(fh)
+        if isinstance(user, dict):
+            g.update({k: user[k] for k in GRAPH_DEFAULTS if k in user})
+    except (OSError, ValueError):
+        pass
+    for k in ("graph_height", "graph_samples", "graph_bar_width", "graph_gpu_index"):
+        try:
+            g[k] = int(g[k])
+        except (TypeError, ValueError):
+            g[k] = GRAPH_DEFAULTS[k]
+    g["graph_height"] = max(16, min(200, g["graph_height"]))
+    g["graph_samples"] = max(8, min(240, g["graph_samples"]))
+    g["graph_bar_width"] = max(1, min(8, g["graph_bar_width"]))
+    return g
+
+
+def _hex(color, fallback):
+    c = str(color or "").strip()
+    if len(c) == 7 and c[0] == "#":
+        try:
+            return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) + (255,)
+        except ValueError:
+            pass
+    return _hex(fallback, "#000000") if fallback != "#000000" else (0, 0, 0, 255)
+
+
+def pick_gpu(snap, g):
+    if not snap.ok:
+        return None
+    for gpu in snap.gpus:
+        if gpu.index == g["graph_gpu_index"]:
+            return gpu
+    return snap.gpus[0]
+
+
+def vram_pct(gpu):
+    if gpu is None or gpu.mem_used is None or not gpu.mem_total:
+        return None
+    return 100.0 * gpu.mem_used / gpu.mem_total
+
+
+def update_history(sample, keep):
+    """Append one sample to the rolling history (locked, atomic write)."""
+    hist = []
+    try:
+        lock = open(HISTORY_LOCK, "a+")
+    except OSError:
+        lock = None
+    try:
+        if lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            with open(HISTORY_PATH) as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and isinstance(data.get("samples"), list):
+                hist = [x for x in data["samples"] if isinstance(x, dict)]
+        except (OSError, ValueError):
+            hist = []
+        if sample is not None:
+            hist.append(sample)
+        hist = hist[-max(keep, 240):]
+        tmp = f"{HISTORY_PATH}.{os.getpid()}.tmp"
+        with open(tmp, "w") as fh:
+            json.dump({"samples": hist}, fh)
+        os.replace(tmp, HISTORY_PATH)
+    except OSError as exc:
+        log(f"history: {exc}")
+    finally:
+        if lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            lock.close()
+    return hist[-keep:]
+
+
+def _font(size):
+    from PIL import ImageFont
+    for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                 "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def render_graph(hist, gpu, g, path=GRAPH_PATH):
+    """Two side-by-side scrolling histograms (GPU % and VRAM %), drawn with Pillow."""
+    from PIL import Image, ImageDraw
+
+    H = g["graph_height"]
+    n = g["graph_samples"]
+    bw = g["graph_bar_width"]
+    labels = bool(g.get("graph_labels", True))
+    bg = _hex(g["graph_background"], GRAPH_DEFAULTS["graph_background"])
+    border = _hex(g["graph_border"], GRAPH_DEFAULTS["graph_border"])
+    c_gpu = _hex(g["graph_gpu_color"], GRAPH_DEFAULTS["graph_gpu_color"])
+    c_vram = _hex(g["graph_vram_color"], GRAPH_DEFAULTS["graph_vram_color"])
+
+    pad = 2
+    label_h = 11 if labels else 0
+    plot_top = 1 + pad + label_h
+    plot_bottom = H - 2 - pad
+    plot_h = plot_bottom - plot_top + 1
+    gw = n * bw
+    gap = 5
+    W = 1 + pad + gw + gap + gw + pad + 1
+
+    img = Image.new("RGBA", (W, H), bg)
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, W - 1, H - 1], outline=border)
+
+    x_left = 1 + pad
+    x_right = x_left + gw + gap
+
+    def grid(x0):
+        mid = plot_bottom - int(round(plot_h * 0.5))
+        for x in range(x0, x0 + gw, 3):
+            d.point((x, mid), fill=(90, 90, 90, 255))
+        d.line([x0, plot_bottom, x0 + gw - 1, plot_bottom], fill=(70, 70, 70, 255))
+
+    def bars(x0, key, color):
+        vals = hist[-n:]
+        offset = n - len(vals)
+        for i, smp in enumerate(vals):
+            v = smp.get(key)
+            if v is None:
+                continue
+            v = max(0.0, min(100.0, float(v)))
+            h = int(round(plot_h * v / 100.0))
+            if v > 0 and h == 0:
+                h = 1
+            if h <= 0:
+                continue
+            x = x0 + (offset + i) * bw
+            d.rectangle([x, plot_bottom - h + 1, x + bw - 1, plot_bottom], fill=color)
+
+    grid(x_left)
+    grid(x_right)
+    bars(x_left, "util", c_gpu)
+    bars(x_right, "vram", c_vram)
+
+    if labels:
+        f = _font(9)
+        util = None if gpu is None else gpu.util
+        vp = vram_pct(gpu)
+        lt = "GPU" + ("" if util is None else f" {int(round(util))}%")
+        rt = "VRAM" + ("" if vp is None else f" {int(round(vp))}%")
+        d.text((x_left, 1), lt, font=f, fill=c_gpu)
+        d.text((x_right, 1), rt, font=f, fill=c_vram)
+
+    if gpu is None:
+        f = _font(9)
+        d.text((x_left, plot_top + 2), "n/a", font=f, fill=(200, 200, 200, 255))
+
+    tmp = f"{path}.{os.getpid()}.tmp"
+    img.save(tmp, format="PNG")
+    os.replace(tmp, path)
+    return W, H
+
+
+def genmon_graph_xml(cfg):
+    g = graph_cfg()
+    snap = query_snapshot(cfg)
+    gpu = pick_gpu(snap, g)
+    sample = None
+    if gpu is not None:
+        vp = vram_pct(gpu)
+        sample = {
+            "t": round(time.time(), 2),
+            "util": gpu.util,
+            "vram": None if vp is None else round(vp, 2),
+            "temp": gpu.temp,
+            "power": gpu.power,
+        }
+    hist = update_history(sample, g["graph_samples"])
+    try:
+        render_graph(hist, gpu, g)
+        img_line = "<img>" + xml_escape(GRAPH_PATH) + "</img>"
+    except Exception as exc:
+        log(f"graph: {exc}")
+        img_line = "<txt>" + xml_escape(panel_label(snap, cfg)) + "</txt>"
+    tool_text = tooltip_text(snap, cfg)
+    if snap.ok:
+        proc = []
+        for gg in snap.gpus:
+            head = "Processes:" if len(snap.gpus) == 1 else f"GPU {gg.index} processes:"
+            proc.append("\n".join([head] + ["  " + l for l in process_lines(gg, cfg)]))
+        tool_text += "\n\n" + "\n".join(proc)
+    tool = xml_escape(tool_text)
+    click = xml_escape('xfce4-terminal --title="NVIDIA GPU Monitor" -x watch -n 1 nvidia-smi')
+    return "\n".join([img_line, "<tool>" + tool + "</tool>",
+                      "<txtclick>" + click + "</txtclick>",
+                      "<iconclick>" + click + "</iconclick>"])
+
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog=APP_ID, description=APP_NAME)
     parser.add_argument("--status", action="store_true", help="print GPU status and exit")
     parser.add_argument("--genmon", action="store_true",
                         help="print xfce4-genmon-plugin XML and exit")
+    parser.add_argument("--genmon-graph", action="store_true",
+                        help="print genmon XML with a scrolling GPU/VRAM histogram image and exit")
     parser.add_argument("--open-monitor", action="store_true",
                         help="open a terminal with nvtop or watch nvidia-smi")
     parser.add_argument("--version", action="version", version=f"{APP_ID} {VERSION}")
@@ -770,6 +1001,9 @@ def main(argv=None):
     if args.genmon:
         snap = query_snapshot(cfg)
         print(genmon_xml(snap, cfg))
+        return 0
+    if args.genmon_graph:
+        print(genmon_graph_xml(cfg))
         return 0
     if args.open_monitor:
         return 0 if open_live_monitor(cfg) else 1

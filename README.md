@@ -1,5 +1,10 @@
 # nvidia-panel-monitor
 
+Two ways to watch your NVIDIA GPU on XFCE:
+
+1. **System tray indicator**: a color-coded graphics-card icon with a live label such as `6% 54°C 0.6G`, plus a click menu with full details.
+2. **Panel histogram widget**: a Generic Monitor (`xfce4-genmon-plugin`) item that draws two live scrolling histograms, **GPU %** and **VRAM %**, styled like the other monitor widgets on the panel.
+
 A live NVIDIA GPU monitor for the XFCE4 panel on Linux. It reads metrics from `nvidia-smi` and shows a small color-coded graphics-card icon with a live text label such as `6% 54°C 0.6G` (GPU utilization, temperature, VRAM used).
 
 ## Icon colors
@@ -87,11 +92,56 @@ cd nvidia-panel-monitor
 ```bash
 nvidia-panel-monitor                 # run the panel indicator
 nvidia-panel-monitor --status        # print a summary to the terminal
-nvidia-panel-monitor --genmon        # print xfce4-genmon-plugin XML
+nvidia-panel-monitor --genmon        # print xfce4-genmon-plugin XML (text label)
+nvidia-panel-monitor --genmon-graph  # print genmon XML with the scrolling histogram image
 nvidia-panel-monitor --open-monitor  # open nvtop / watch nvidia-smi in a terminal
 ```
 
-## Using it as a native Generic Monitor (genmon) item
+## Panel histogram widget (Generic Monitor)
+
+`nvidia-panel-monitor --genmon-graph` is meant to be run by the **Generic Monitor** panel plugin. On every tick it:
+
+1. reads `nvidia-smi`,
+2. appends the sample to a rolling history in `/tmp/nvidia-panel-monitor-history.json` (locked, written atomically),
+3. draws `/tmp/nvidia-panel-monitor-graph.png` with Pillow, and
+4. prints genmon XML: `<img>`, a `<tool>` tooltip with full stats and active GPU processes, and `<txtclick>` / `<iconclick>` that open `xfce4-terminal` running `watch -n 1 nvidia-smi`.
+
+The image shows two side-by-side scrolling histograms: GPU utilization (orange, `#ff4f00`) and VRAM used in % (yellow, `#ffe500`), with the current values as small labels. The newest sample is at the right edge. Defaults match a 50 px dark panel: 203 x 42 px, dark background `#1c1c1c`, subtle `#5a5a5a` frame, and a faint 50% guide line.
+
+### Add it to a panel
+
+1. Right-click the panel, choose **Panel > Add New Items...**, and add **Generic Monitor**.
+2. Right-click the new item, choose **Properties**, and set:
+   - **Command**: `/home/<you>/.local/bin/nvidia-panel-monitor --genmon-graph`
+   - **Period**: `1.5` s (or `2` s)
+   - **Label**: unchecked
+3. Or configure it by hand. Find the plugin id, then create `~/.config/xfce4/panel/genmon-<id>.rc`:
+
+```ini
+Command=/home/adachan/.local/bin/nvidia-panel-monitor --genmon-graph
+UpdatePeriod=1500
+UseLabel=0
+```
+
+### Widget settings
+
+Optional keys in `~/.config/nvidia-panel-monitor/config.json`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `graph_height` | `42` | image height in px (panel size 50 minus padding) |
+| `graph_samples` | `48` | number of samples (bars) per histogram |
+| `graph_bar_width` | `2` | px per bar |
+| `graph_background` | `#1c1c1c` | background color |
+| `graph_border` | `#5a5a5a` | frame color |
+| `graph_gpu_color` | `#ff4f00` | GPU % bars and label |
+| `graph_vram_color` | `#ffe500` | VRAM % bars and label |
+| `graph_labels` | `true` | draw the `GPU n%` / `VRAM n%` labels |
+| `graph_gpu_index` | `0` | which GPU to graph on multi-GPU machines |
+
+If Pillow is missing, the widget falls back to the compact text label.
+
+## Using it as a native Generic Monitor (genmon) text item
 
 If you prefer a native panel item, add **Generic Monitor** to the panel, set its command to:
 

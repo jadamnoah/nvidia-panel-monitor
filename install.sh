@@ -14,6 +14,9 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/nvidia-panel-monitor"
 if ! command -v nvidia-smi >/dev/null 2>&1; then
   echo "Warning: nvidia-smi was not found in PATH; the monitor needs the NVIDIA driver." >&2
 fi
+if ! python3 -c "import PIL" >/dev/null 2>&1; then
+  echo "Note: python3-pil (Pillow) is missing; the panel histogram widget will fall back to a text label." >&2
+fi
 if ! python3 -c "import gi; gi.require_version('Gtk', '3.0')" >/dev/null 2>&1; then
   echo "Warning: PyGObject with GTK 3 is missing (Ubuntu: sudo apt install python3-gi gir1.2-gtk-3.0)." >&2
 fi
@@ -77,4 +80,8 @@ echo "  ${APPS_DIR}/nvidia-panel-monitor.desktop"
 echo "  ${AUTOSTART_DIR}/nvidia-panel-monitor.desktop"
 echo "  ${CONFIG_DIR}/config.json"
 echo
-echo "Start it now with:  ${BIN_DIR}/nvidia-panel-monitor &"
+echo "Start the tray indicator with:  ${BIN_DIR}/nvidia-panel-monitor &"
+echo
+echo "Panel histogram widget: add a Generic Monitor (genmon) item to a panel with"
+echo "  Command: ${BIN_DIR}/nvidia-panel-monitor --genmon-graph"
+echo "  Period:  1.5 s,  Label: off"
