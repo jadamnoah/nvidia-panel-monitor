@@ -106,7 +106,7 @@ nvidia-panel-monitor --open-monitor  # open nvtop / watch nvidia-smi in a termin
 3. draws `/tmp/nvidia-panel-monitor-graph.png` with Pillow, and
 4. prints genmon XML: `<img>`, a `<tool>` tooltip with full stats and active GPU processes, and `<txtclick>` / `<iconclick>` that open `xfce4-terminal` running `watch -n 1 nvidia-smi`.
 
-The image shows two side-by-side scrolling histograms: GPU utilization (orange, `#ff4f00`) and VRAM used in % (yellow, `#ffe500`), with the current values as small labels. The newest sample is at the right edge. Defaults match a 50 px dark panel: 203 x 42 px, dark background `#1c1c1c`, subtle `#5a5a5a` frame, and a faint 50% guide line.
+The image shows two side-by-side scrolling histograms: GPU utilization (orange, `#ff4f00`) and VRAM used in % (yellow, `#ffe500`), with the current values as small labels. The newest sample is at the right edge. Defaults match a 50 px dark panel: 122 x 42 px (about 56 px per histogram, 4 px gap), dark background `#1c1c1c`, subtle `#5a5a5a` frame, and a faint 50% guide line.
 
 ### Add it to a panel
 
@@ -130,8 +130,11 @@ Optional keys in `~/.config/nvidia-panel-monitor/config.json`:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `graph_height` | `42` | image height in px (panel size 50 minus padding) |
-| `graph_samples` | `48` | number of samples (bars) per histogram |
-| `graph_bar_width` | `2` | px per bar |
+| `graph_width` | `122` | total image width in px |
+| `graph_box_width` | `0` | width of each histogram box in px; `0` derives it from `graph_width` |
+| `graph_gap` | `4` | gap between the two histograms in px |
+| `graph_samples` | `0` | samples (bars) per histogram; `0` fits one sample per bar-width px of the box |
+| `graph_bar_width` | `1` | px per bar |
 | `graph_background` | `#1c1c1c` | background color |
 | `graph_border` | `#5a5a5a` | frame color |
 | `graph_gpu_color` | `#ff4f00` | GPU % bars and label |

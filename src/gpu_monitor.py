@@ -27,7 +27,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 APP_ID = "nvidia-panel-monitor"
 APP_NAME = "NVIDIA GPU Monitor"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), APP_ID)
@@ -763,8 +763,11 @@ HISTORY_LOCK = "/tmp/nvidia-panel-monitor-history.lock"
 # netload bars use rgb(255,79,0) in / rgb(255,229,0) out.
 GRAPH_DEFAULTS = {
     "graph_height": 42,
-    "graph_samples": 48,
-    "graph_bar_width": 2,
+    "graph_width": 122,          # total image width in px (two boxes + gap + padding + frame)
+    "graph_box_width": 0,        # width of each histogram box; 0 = derive from graph_width
+    "graph_gap": 4,              # gap between the two boxes
+    "graph_samples": 0,          # 0 = one sample per bar_width px of the box
+    "graph_bar_width": 1,
     "graph_background": "#1c1c1c",
     "graph_border": "#5a5a5a",
     "graph_gpu_color": "#ff4f00",
@@ -783,13 +786,17 @@ def graph_cfg():
             g.update({k: user[k] for k in GRAPH_DEFAULTS if k in user})
     except (OSError, ValueError):
         pass
-    for k in ("graph_height", "graph_samples", "graph_bar_width", "graph_gpu_index"):
+    for k in ("graph_height", "graph_samples", "graph_bar_width", "graph_gpu_index",
+              "graph_width", "graph_box_width", "graph_gap"):
         try:
             g[k] = int(g[k])
         except (TypeError, ValueError):
             g[k] = GRAPH_DEFAULTS[k]
     g["graph_height"] = max(16, min(200, g["graph_height"]))
-    g["graph_samples"] = max(8, min(240, g["graph_samples"]))
+    g["graph_samples"] = 0 if g["graph_samples"] <= 0 else max(8, min(240, g["graph_samples"]))
+    g["graph_width"] = max(40, min(1200, g["graph_width"]))
+    g["graph_box_width"] = 0 if g["graph_box_width"] <= 0 else max(16, min(600, g["graph_box_width"]))
+    g["graph_gap"] = max(0, min(40, g["graph_gap"]))
     g["graph_bar_width"] = max(1, min(8, g["graph_bar_width"]))
     return g
 
@@ -875,8 +882,6 @@ def render_graph(hist, gpu, g, path=GRAPH_PATH):
     from PIL import Image, ImageDraw
 
     H = g["graph_height"]
-    n = g["graph_samples"]
-    bw = g["graph_bar_width"]
     labels = bool(g.get("graph_labels", True))
     bg = _hex(g["graph_background"], GRAPH_DEFAULTS["graph_background"])
     border = _hex(g["graph_border"], GRAPH_DEFAULTS["graph_border"])
@@ -888,9 +893,18 @@ def render_graph(hist, gpu, g, path=GRAPH_PATH):
     plot_top = 1 + pad + label_h
     plot_bottom = H - 2 - pad
     plot_h = plot_bottom - plot_top + 1
-    gw = n * bw
-    gap = 5
-    W = 1 + pad + gw + gap + gw + pad + 1
+    gap = g["graph_gap"]
+    if g["graph_box_width"] > 0:
+        gw = g["graph_box_width"]
+        W = 1 + pad + gw + gap + gw + pad + 1
+    else:
+        W = g["graph_width"]
+        gw = max(8, (W - 2 - 2 * pad - gap) // 2)
+    bw = g["graph_bar_width"]
+    n = g["graph_samples"] or max(8, gw // bw)
+    if n * bw > gw:                  # too many samples for the box: thin the bars
+        bw = max(1, gw // n)
+        n = max(1, min(n, gw // bw))
 
     img = Image.new("RGBA", (W, H), bg)
     d = ImageDraw.Draw(img)
@@ -908,6 +922,7 @@ def render_graph(hist, gpu, g, path=GRAPH_PATH):
     def bars(x0, key, color):
         vals = hist[-n:]
         offset = n - len(vals)
+        span = n + offset
         for i, smp in enumerate(vals):
             v = smp.get(key)
             if v is None:
@@ -918,8 +933,11 @@ def render_graph(hist, gpu, g, path=GRAPH_PATH):
                 h = 1
             if h <= 0:
                 continue
-            x = x0 + (offset + i) * bw
-            d.rectangle([x, plot_bottom - h + 1, x + bw - 1, plot_bottom], fill=color)
+            j = offset + i
+            xa = x0 + (j * gw) // n
+            xb = x0 + ((j + 1) * gw) // n - 1
+            d.rectangle([xa, plot_bottom - h + 1, max(xa, xb), plot_bottom], fill=color)
+        del span
 
     grid(x_left)
     grid(x_right)
@@ -927,11 +945,17 @@ def render_graph(hist, gpu, g, path=GRAPH_PATH):
     bars(x_right, "vram", c_vram)
 
     if labels:
-        f = _font(9)
         util = None if gpu is None else gpu.util
         vp = vram_pct(gpu)
         lt = "GPU" + ("" if util is None else f" {int(round(util))}%")
         rt = "VRAM" + ("" if vp is None else f" {int(round(vp))}%")
+        f = _font(9)
+        for size in (9, 8, 7, 6):
+            f = _font(size)
+            widest = max(f.getlength("GPU 100%"), f.getlength("VRAM 100%"),
+                         f.getlength(lt), f.getlength(rt))
+            if widest <= gw:
+                break
         d.text((x_left, 1), lt, font=f, fill=c_gpu)
         d.text((x_right, 1), rt, font=f, fill=c_vram)
 
