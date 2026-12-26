@@ -27,7 +27,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 APP_ID = "nvidia-panel-monitor"
 APP_NAME = "NVIDIA GPU Monitor"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), APP_ID)
@@ -773,6 +773,7 @@ GRAPH_DEFAULTS = {
     "graph_gpu_color": "#ff4f00",
     "graph_vram_color": "#ffe500",
     "graph_labels": True,
+    "graph_font_size": 9,         # label font size in px (was 9, auto-shrunk to 8 to fit 100%)
     "graph_gpu_index": 0,
 }
 
@@ -787,7 +788,7 @@ def graph_cfg():
     except (OSError, ValueError):
         pass
     for k in ("graph_height", "graph_samples", "graph_bar_width", "graph_gpu_index",
-              "graph_width", "graph_box_width", "graph_gap"):
+              "graph_width", "graph_box_width", "graph_gap", "graph_font_size"):
         try:
             g[k] = int(g[k])
         except (TypeError, ValueError):
@@ -797,6 +798,7 @@ def graph_cfg():
     g["graph_width"] = max(40, min(1200, g["graph_width"]))
     g["graph_box_width"] = 0 if g["graph_box_width"] <= 0 else max(16, min(600, g["graph_box_width"]))
     g["graph_gap"] = max(0, min(40, g["graph_gap"]))
+    g["graph_font_size"] = max(5, min(40, g["graph_font_size"]))
     g["graph_bar_width"] = max(1, min(8, g["graph_bar_width"]))
     return g
 
@@ -889,7 +891,7 @@ def render_graph(hist, gpu, g, path=GRAPH_PATH):
     c_vram = _hex(g["graph_vram_color"], GRAPH_DEFAULTS["graph_vram_color"])
 
     pad = 2
-    label_h = 11 if labels else 0
+    label_h = max(11, g["graph_font_size"] + 3) if labels else 0
     plot_top = 1 + pad + label_h
     plot_bottom = H - 2 - pad
     plot_h = plot_bottom - plot_top + 1
@@ -949,15 +951,27 @@ def render_graph(hist, gpu, g, path=GRAPH_PATH):
         vp = vram_pct(gpu)
         lt = "GPU" + ("" if util is None else f" {int(round(util))}%")
         rt = "VRAM" + ("" if vp is None else f" {int(round(vp))}%")
-        f = _font(9)
-        for size in (9, 8, 7, 6):
+        # Each label uses graph_font_size, shrinking only if that label itself
+        # would not fit its box (so e.g. "VRAM 100%" never clips).
+        base = g["graph_font_size"]
+
+        def fit_font(text):
+            size = base
             f = _font(size)
-            widest = max(f.getlength("GPU 100%"), f.getlength("VRAM 100%"),
-                         f.getlength(lt), f.getlength(rt))
-            if widest <= gw:
-                break
-        d.text((x_left, 1), lt, font=f, fill=c_gpu)
-        d.text((x_right, 1), rt, font=f, fill=c_vram)
+            while size > 5 and f.getlength(text) > gw:
+                size -= 1
+                f = _font(size)
+            return f
+
+        fl, fr = fit_font(lt), fit_font(rt)
+        # vertically center the labels in the label band (top border .. plot_top)
+        def label_y(f):
+            asc, desc = f.getmetrics()
+            band_bottom = plot_top - 1
+            return max(0, (band_bottom - (asc + desc)) // 2 + 1)
+
+        d.text((x_left, label_y(fl)), lt, font=fl, fill=c_gpu)
+        d.text((x_right, label_y(fr)), rt, font=fr, fill=c_vram)
 
     if gpu is None:
         f = _font(9)

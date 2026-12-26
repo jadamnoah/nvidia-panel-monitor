@@ -140,6 +140,7 @@ Optional keys in `~/.config/nvidia-panel-monitor/config.json`:
 | `graph_gpu_color` | `#ff4f00` | GPU % bars and label |
 | `graph_vram_color` | `#ffe500` | VRAM % bars and label |
 | `graph_labels` | `true` | draw the `GPU n%` / `VRAM n%` labels |
+| `graph_font_size` | `9` | label font size in px (about 15% larger than the previous effective 8 px); each label shrinks only if it would not fit its box |
 | `graph_gpu_index` | `0` | which GPU to graph on multi-GPU machines |
 
 If Pillow is missing, the widget falls back to the compact text label.
