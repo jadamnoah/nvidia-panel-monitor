@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# nvidia-panel-monitor launcher
+APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/nvidia-panel-monitor"
+if [ -f "$APP_DIR/gpu_monitor.py" ]; then
+  exec python3 "$APP_DIR/gpu_monitor.py" "$@"
+fi
+# fall back to a copy next to this script (running from a source checkout)
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+exec python3 "$HERE/gpu_monitor.py" "$@"

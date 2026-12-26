@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>nvidia-panel-monitor green</title>
+  <!-- PCIe bracket -->
+  <rect x="2" y="8" width="5" height="50" rx="1" fill="#9aa0a6" stroke="#3c4043" stroke-width="1.5"/>
+  <rect x="3.5" y="16" width="2" height="10" fill="#3c4043"/>
+  <rect x="3.5" y="34" width="2" height="10" fill="#3c4043"/>
+  <!-- shroud -->
+  <rect x="7" y="12" width="55" height="36" rx="5" fill="#237a30" stroke="#1b1b1b" stroke-width="2"/>
+  <rect x="10" y="15" width="49" height="30" rx="3" fill="#3cb44b"/>
+  <!-- fan -->
+  <circle cx="34" cy="30" r="12" fill="#237a30" stroke="#1b1b1b" stroke-width="1.5"/>
+  <g fill="#b9f6c2">
+    <ellipse cx="34" cy="23.5" rx="3" ry="5.5"/>
+    <ellipse cx="34" cy="36.5" rx="3" ry="5.5"/>
+    <ellipse cx="27.5" cy="30" rx="5.5" ry="3"/>
+    <ellipse cx="40.5" cy="30" rx="5.5" ry="3"/>
+  </g>
+  <circle cx="34" cy="30" r="3" fill="#eeeeee" stroke="#1b1b1b" stroke-width="1"/>
+  <!-- status LED -->
+  <circle cx="55" cy="19" r="2.5" fill="#b9f6c2" stroke="#1b1b1b" stroke-width="1"/>
+  <!-- PCB edge + gold fingers -->
+  <rect x="9" y="48" width="51" height="6" fill="#1f5f2a" stroke="#1b1b1b" stroke-width="1.5"/>
+  <g fill="#e0b93a">
+    <rect x="13" y="50" width="3" height="4"/>
+    <rect x="18" y="50" width="3" height="4"/>
+    <rect x="23" y="50" width="3" height="4"/>
+    <rect x="30" y="50" width="3" height="4"/>
+    <rect x="35" y="50" width="3" height="4"/>
+    <rect x="40" y="50" width="3" height="4"/>
+    <rect x="45" y="50" width="3" height="4"/>
+    <rect x="50" y="50" width="3" height="4"/>
+    <rect x="55" y="50" width="3" height="4"/>
+  </g>
+</svg>
